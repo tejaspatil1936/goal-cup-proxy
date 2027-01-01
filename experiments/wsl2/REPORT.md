@@ -121,6 +121,7 @@ Use your own Windows 11 computer or VM, never a hosted runner: it needs a login,
 6. Ask for a small task that uses one subagent. Wait for the stop at about ten minutes.
 7. Keep `goalcup --version`, the harness version, `wsl --version`, `uname -r`, the end screen and
    `goalcup status`. Expected: model requests above 0 and the upload complete.
-8. Run `goalcup-verify check <entry folder>`. Expected: exit 0.
+8. Run `goalcup-verify check <entry folder>`. Expected: exit 0, or 1 when uploaded part files are already
+   pruned or a loss is named. Exit 2 is a failure.
 9. Send the maintainer the run id, so an organizer can check the server's copy. Send no record, token or
    transcript.
