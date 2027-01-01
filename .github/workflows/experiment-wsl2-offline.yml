@@ -29,6 +29,9 @@ jobs:
     if: github.repository == 'tejaspatil1936/goal-cup-proxy'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The runner image sets XDG_CONFIG_HOME for every user, to a folder only `runner` can read.
+      AS_TESTER: sudo -u tester env -i HOME=/home/tester PATH=/usr/bin:/bin
     defaults:
       run:
         working-directory: /
@@ -40,16 +43,16 @@ jobs:
         id: provision
         run: sudo bash "$GITHUB_WORKSPACE/experiments/wsl2/provision.sh" "$REPO_URL" "$GITHUB_SHA"
       - name: Rust tests (gate.sh fast --part rust)
-        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh gate
+        run: $AS_TESTER bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh gate
       - name: Installer tests and pad selftest
         if: always() && steps.provision.outcome == 'success'
-        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh scripts
+        run: $AS_TESTER bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh scripts
       - name: Released install.sh
         if: always() && steps.provision.outcome == 'success'
-        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh install
+        run: $AS_TESTER bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh install
       - name: Platform smoke
         if: always() && steps.provision.outcome == 'success'
-        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh smoke linux
+        run: $AS_TESTER bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh smoke linux
 
   wsl2:
     name: Windows/WSL2 offline compatibility
