@@ -80,10 +80,6 @@ jobs:
           wsl.exe -d $env:DISTRO -u root --exec uname -r
           $list = wsl.exe -l -v; $list
           if (-not ($list -match "$([regex]::Escape($env:DISTRO))\s+\S+\s+2\s*$")) { throw 'not WSL version 2' }
-          # A clean copy for the WSL1 refusal check at the end.
-          wsl.exe --terminate $env:DISTRO
-          wsl.exe --export $env:DISTRO C:\base.tar
-          if ($LASTEXITCODE) { throw "export: exit $LASTEXITCODE" }
 
       - name: Provision
         id: provision
@@ -120,23 +116,7 @@ jobs:
         if: always() && steps.provision.outcome == 'success'
         timeout-minutes: 5
         run: |
-          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh smoke wsl2 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke2.log"
-          exit $LASTEXITCODE
-
-      # On purpose, and only here: goalcup must refuse WSL1. Nothing else in this job runs on WSL1.
-      - name: WSL1 is refused
-        id: wsl1
-        if: always() && steps.provision.outcome == 'success'
-        timeout-minutes: 8
-        run: |
-          New-Item -ItemType Directory C:\wsl1-in | Out-Null
-          wsl.exe -d $env:DISTRO -u root --exec cp "$env:IN_WSL/target/debug/goalcup" "$env:IN_WSL/target/debug/goalcup-verify" "$env:IN_WSL/experiments/wsl2/smoke.sh" /mnt/c/wsl1-in/
-          if ($LASTEXITCODE) { throw "copy: exit $LASTEXITCODE" }
-          wsl.exe --import refuse-wsl1 C:\wsl1 C:\base.tar --version 1
-          if ($LASTEXITCODE) { throw "import: exit $LASTEXITCODE" }
-          wsl.exe -l -v
-          wsl.exe -d refuse-wsl1 -u root --exec useradd --create-home tester
-          wsl.exe -d refuse-wsl1 -u tester --cd / --exec bash /mnt/c/wsl1-in/smoke.sh wsl1 /mnt/c/wsl1-in 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke1.log"
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh smoke wsl2 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke.log"
           exit $LASTEXITCODE
 
       - name: Summary
@@ -146,9 +126,8 @@ jobs:
         run: |
           $md = @("## Goal Cup Proxy offline on WSL2 ($env:ImageVersion)", '', '| Step | Outcome |', '|---|---|')
           $steps = $env:STEPS | ConvertFrom-Json
-          foreach ($id in 'provision', 'gate', 'scripts', 'install', 'smoke', 'wsl1') { $md += "| $id | $($steps.$id.outcome ?? 'not run') |" }
+          foreach ($id in 'provision', 'gate', 'scripts', 'install', 'smoke') { $md += "| $id | $($steps.$id.outcome ?? 'not run') |" }
           $md += @('', '| Check | Result | Evidence |', '|---|---|---|')
-          foreach ($f in 'smoke2.log', 'smoke1.log') {
-            if (Test-Path "$env:RUNNER_TEMP\$f") { $md += Get-Content "$env:RUNNER_TEMP\$f" | Where-Object { $_ -like 'ROW |*' } | ForEach-Object { $_.Substring(4) + ' |' } }
-          }
+          $log = "$env:RUNNER_TEMP\smoke.log"
+          if (Test-Path $log) { $md += Get-Content $log | Where-Object { $_ -like 'ROW |*' } | ForEach-Object { $_.Substring(4) + ' |' } }
           $md | Tee-Object -Append $env:GITHUB_STEP_SUMMARY

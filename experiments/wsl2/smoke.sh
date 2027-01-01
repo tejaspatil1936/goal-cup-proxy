@@ -23,6 +23,8 @@ hasnt() { case "$out" in *"$2"*) row "$1" FAIL "says: $2" ;; *) row "$1" PASS "d
 mkdir -p "$work/bin" "$work/home"
 cp "$2/goalcup" "$2/goalcup-verify" "$work/bin/" || exit 2 # a path of its own, for pgrep below
 bin=$work/bin
+# As release.yml tells the two builds apart. Without the hooks setup and start would reach a provider.
+grep -qa GOALCUP_TEST_UPSTREAM "$bin/goalcup" || { echo "smoke: $2/goalcup has no test hooks" >&2; exit 2; }
 printf '#!/bin/sh\necho "2.1.312 (Claude Code)"\n' >"$work/bin/claude"
 chmod 755 "$work/bin/claude"
 cat >"$work/tester.toml" <<'T'

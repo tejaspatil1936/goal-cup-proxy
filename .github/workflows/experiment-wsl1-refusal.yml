@@ -1,0 +1,74 @@
+# EXPERIMENT, not production CI: goalcup must refuse WSL1, checked on a real WSL1 kernel. WSL1 is the
+# subject here, never a stand-in for WSL2: the binaries are built in WSL2, then run in an imported
+# WSL1 copy of the same Ubuntu. Runs on one branch of one fork, with no secret.
+name: experiment-wsl1-refusal
+
+on:
+  push:
+    branches: [experiment/wsl2-hosted-runner]
+    paths: [.github/workflows/experiment-wsl1-refusal.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-wsl1-refusal
+  cancel-in-progress: true
+
+jobs:
+  refusal:
+    name: WSL1 is refused
+    if: github.repository == 'tejaspatil1936/goal-cup-proxy'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DISTRO: Ubuntu-24.04
+      WSL_UTF8: "1"
+      REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+      IN_WSL: /home/tester/goal-cup-proxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Ubuntu as WSL2, and a WSL1 copy of it
+        timeout-minutes: 10
+        run: |
+          wsl.exe --set-default-version 2
+          wsl.exe --install --distribution $env:DISTRO --no-launch
+          if ($LASTEXITCODE) { throw "install: exit $LASTEXITCODE" }
+          wsl.exe --export $env:DISTRO C:\base.tar
+          if ($LASTEXITCODE) { throw "export: exit $LASTEXITCODE" }
+          wsl.exe --import refuse-wsl1 C:\wsl1 C:\base.tar --version 1
+          if ($LASTEXITCODE) { throw "import: exit $LASTEXITCODE" }
+          wsl.exe -l -v
+
+      - name: WSL1 facts
+        timeout-minutes: 3
+        run: |
+          foreach ($c in 'uname -a', 'cat /proc/sys/kernel/osrelease', 'echo $PATH', 'ls -la / /usr/sbin/useradd /usr/bin/env', 'id nobody', 'cat /etc/wsl.conf') {
+            "> $c"; wsl.exe -d refuse-wsl1 -u root --cd / --exec /bin/sh -c $c; "exit $LASTEXITCODE"
+          }
+          exit 0
+
+      - name: Build in WSL2
+        timeout-minutes: 15
+        run: |
+          wsl.exe -d $env:DISTRO -u root --exec bash experiments/wsl2/provision.sh $env:REPO_URL $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw "provision: exit $LASTEXITCODE" }
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh build
+          if ($LASTEXITCODE) { throw "build: exit $LASTEXITCODE" }
+          New-Item -ItemType Directory C:\wsl1-in | Out-Null
+          wsl.exe -d $env:DISTRO -u root --exec cp "$env:IN_WSL/target/debug/goalcup" "$env:IN_WSL/target/debug/goalcup-verify" "$env:IN_WSL/experiments/wsl2/smoke.sh" /mnt/c/wsl1-in/
+          if ($LASTEXITCODE) { throw "copy: exit $LASTEXITCODE" }
+
+      - name: goalcup on WSL1
+        timeout-minutes: 3
+        run: |
+          wsl.exe -d refuse-wsl1 -u nobody --cd / --exec /bin/bash /mnt/c/wsl1-in/smoke.sh wsl1 /mnt/c/wsl1-in 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke.log"
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\smoke.log" | Where-Object { $_ -like 'ROW |*' } | ForEach-Object { '- ' + $_.Substring(6) } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit $code

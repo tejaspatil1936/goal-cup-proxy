@@ -7,6 +7,10 @@ export PATH="$HOME/.cargo/bin:$PATH" CARGO_INCREMENTAL=0
 echo "user $(id -un), $(uname -r), checkout on $(findmnt -n -o FSTYPE -T .) at $PWD"
 case "$1" in
 gate) sh scripts/gate.sh fast --part rust ;;
+build) # the two binaries `smoke` runs, without the tests
+    cargo build --locked -p goalcup-verify
+    cargo build --locked -p goalcup --features test-hooks
+    ;;
 scripts)
     python3 -m unittest scripts/test_install.py
     python3 scripts/pad/selftest --bin target/debug
