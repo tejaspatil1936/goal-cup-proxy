@@ -110,11 +110,13 @@ fn expected_hosts_are_tunnelled_not_decrypted_and_the_array_is_optional() {
 }
 
 /// The shared list decrypts the catalog, coding-plan and cloud routes participants pick, and
-/// marks the hosts the agent's own tools reach (git, npm, pip, cargo) as expected tunnels.
+/// marks the hosts the agent's own tools (git, npm, pip, cargo) and its account connectors reach
+/// as expected tunnels.
 #[test]
 fn the_shared_list_names_catalog_hosts_and_expects_tool_hosts() {
     let hosts = HostList::from_file(builtin::HOSTS.as_bytes(), "model-hosts.toml").unwrap();
     for name in [
+        "api.anthropic.com",
         "coding-intl.dashscope.aliyuncs.com",
         "token-plan.maas.qwencloudapi.com",
         "aws-external-anthropic.us-east-1.api.aws",
@@ -136,9 +138,12 @@ fn the_shared_list_names_catalog_hosts_and_expects_tool_hosts() {
         "raw.githubusercontent.com",
         "registry.npmjs.org",
         "files.pythonhosted.org",
+        "mcp-proxy.anthropic.com",
     ] {
         assert!(hosts.is_expected(name), "{name}");
     }
+    // The connector host is an exact name: any other host of that vendor still warns.
+    assert!(!hosts.is_expected("new.anthropic.com"));
     // A model host under a GitHub domain stays decrypted and recorded, never hidden as expected.
     assert!(!hosts.is_expected("copilot-proxy.githubusercontent.com"));
 }

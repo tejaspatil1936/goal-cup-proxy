@@ -50,9 +50,11 @@ never = [
 pinned = []
 # Source: Codex otel/src/config.rs (Statsig metrics exporter); Claude Code 2.1.316 binary strings, the two
 # /api/v2/logs intake URLs (https://code.claude.com/docs/en/data-usage says only "third-party logging").
+# mcp-proxy.anthropic.com carries a Claude account's claude.ai connectors (https://code.claude.com/docs/en/network-config).
 # Then the hosts the agent's own git, npm, pip, cargo and go reach through the proxy; none is a model service.
 expected = [
   "ab.chatgpt.com", "http-intake.logs.us5.datadoghq.com", "browser-intake-us5-datadoghq.com",
+  "mcp-proxy.anthropic.com",
   "github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com",
   # Named one by one: *.githubusercontent.com would also hide copilot-proxy.githubusercontent.com, a model host.
   "objects.githubusercontent.com", "release-assets.githubusercontent.com", "registry.npmjs.org", "registry.yarnpkg.com",
