@@ -3,9 +3,10 @@
 # checks (crates/goalcup/src/cli/folder.rs, awake.rs), the watchdog or packaging/install.sh.
 #
 # Never make it a required check: GitHub does not officially support the nested virtualization WSL2
-# needs, so a red first step says nothing about goalcup. It is offline: no secret, no real harness,
-# no model host, no Goal Cup server. The steps use no action; Ubuntu clones the commit itself, so
-# the checkout is on the Linux filesystem, as a participant's is.
+# needs, so a red first step says nothing about goalcup. Only the set-up and the build download
+# anything: the tests use no secret, real harness, model host or Goal Cup server. The steps use no
+# action; Ubuntu clones the commit itself, so the checkout is on the Linux filesystem, as a
+# participant's is.
 
 name: wsl2
 
