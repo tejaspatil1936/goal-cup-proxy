@@ -58,11 +58,13 @@ jobs:
           root curl -fsSL --proto '=https' --retry 3 -o nextest.tgz "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$env:NEXTEST/cargo-nextest-$env:NEXTEST-x86_64-unknown-linux-gnu.tar.gz"
           if ((root sha256sum nextest.tgz).Split(' ')[0] -ne $env:NEXTEST_SHA256) { throw 'nextest.tgz: wrong SHA-256' }
           root tar -xzf nextest.tgz -C /usr/local/bin cargo-nextest
-          root useradd --create-home --shell /bin/bash participant
+          root /usr/sbin/useradd --create-home --shell /bin/bash participant
           user git init -q $env:CHECKOUT
           user git -C $env:CHECKOUT fetch -q --depth 1 $env:REPOSITORY $env:GITHUB_SHA
           user git -C $env:CHECKOUT checkout -q --detach FETCH_HEAD
           user git -C $env:CHECKOUT log -1 --oneline
+          user env # validation only
+          user which cargo cargo-nextest zstd ps # validation only
 
       - name: Rust tests
         timeout-minutes: 30
