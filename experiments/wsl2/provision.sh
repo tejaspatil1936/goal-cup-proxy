@@ -29,5 +29,5 @@ PATH=$HOME/.cargo/bin:$PATH
 rustup toolchain install 2>&1 | tail -1
 cargo fetch --locked -q
 echo "checkout: $(git rev-parse HEAD) on $(findmnt -n -o FSTYPE -T .) at $PWD"
-rustc --version; cargo nextest --version | head -1; python3 --version; git --version; ldd --version | head -1
+rustc --version; cargo nextest --version | sed -n 1p; python3 --version; git --version; ldd --version | sed -n 1p
 USER

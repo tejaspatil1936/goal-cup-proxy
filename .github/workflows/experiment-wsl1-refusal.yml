@@ -6,7 +6,7 @@ name: experiment-wsl1-refusal
 on:
   push:
     branches: [experiment/wsl2-hosted-runner]
-    paths: [.github/workflows/experiment-wsl1-refusal.yml]
+    paths: [.github/workflows/experiment-wsl1-refusal.yml, experiments/wsl2/provision.sh, experiments/wsl2/smoke.sh]
 
 permissions:
   contents: read
