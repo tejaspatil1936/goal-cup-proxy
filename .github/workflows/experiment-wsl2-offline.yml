@@ -1,0 +1,151 @@
+# EXPERIMENT, not production CI: the repository's offline tests inside WSL2 Ubuntu on a standard
+# GitHub-hosted Windows runner, beside the same scripts on the plain Linux runner.
+# Runs on one branch of one fork. No secret, no harness, no model host, no Goal Cup server
+# (GOALCUP_SERVER=off or a fake on loopback). This is not an end-to-end test of a real harness.
+name: experiment-wsl2-offline
+
+on:
+  push:
+    branches: [experiment/wsl2-hosted-runner]
+    paths:
+      - .github/workflows/experiment-wsl2-offline.yml
+      - experiments/wsl2/provision.sh
+      - experiments/wsl2/run.sh
+      - experiments/wsl2/smoke.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-wsl2-offline
+  cancel-in-progress: true
+
+env:
+  REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+
+jobs:
+  linux:
+    name: Linux offline baseline
+    if: github.repository == 'tejaspatil1936/goal-cup-proxy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: /
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Provision
+        id: provision
+        run: sudo bash "$GITHUB_WORKSPACE/experiments/wsl2/provision.sh" "$REPO_URL" "$GITHUB_SHA"
+      - name: Rust tests (gate.sh fast --part rust)
+        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh gate
+      - name: Installer tests and pad selftest
+        if: always() && steps.provision.outcome == 'success'
+        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh scripts
+      - name: Released install.sh
+        if: always() && steps.provision.outcome == 'success'
+        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh install
+      - name: Platform smoke
+        if: always() && steps.provision.outcome == 'success'
+        run: sudo -u tester -H bash /home/tester/goal-cup-proxy/experiments/wsl2/run.sh smoke linux
+
+  wsl2:
+    name: Windows/WSL2 offline compatibility
+    if: github.repository == 'tejaspatil1936/goal-cup-proxy'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DISTRO: Ubuntu-24.04
+      WSL_UTF8: "1"
+      IN_WSL: /home/tester/goal-cup-proxy
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install Ubuntu as WSL2
+        timeout-minutes: 10
+        run: |
+          wsl.exe --set-default-version 2
+          wsl.exe --install --distribution $env:DISTRO --no-launch
+          if ($LASTEXITCODE) { throw "install: exit $LASTEXITCODE" }
+          wsl.exe -d $env:DISTRO -u root --exec uname -r
+          $list = wsl.exe -l -v; $list
+          if (-not ($list -match "$([regex]::Escape($env:DISTRO))\s+\S+\s+2\s*$")) { throw 'not WSL version 2' }
+          # A clean copy for the WSL1 refusal check at the end.
+          wsl.exe --terminate $env:DISTRO
+          wsl.exe --export $env:DISTRO C:\base.tar
+          if ($LASTEXITCODE) { throw "export: exit $LASTEXITCODE" }
+
+      - name: Provision
+        id: provision
+        timeout-minutes: 10
+        run: |
+          wsl.exe -d $env:DISTRO -u root --exec bash experiments/wsl2/provision.sh $env:REPO_URL $env:GITHUB_SHA
+          exit $LASTEXITCODE
+
+      - name: Rust tests (gate.sh fast --part rust)
+        id: gate
+        timeout-minutes: 35
+        run: |
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh gate
+          exit $LASTEXITCODE
+
+      - name: Installer tests and pad selftest
+        id: scripts
+        if: always() && steps.provision.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh scripts
+          exit $LASTEXITCODE
+
+      - name: Released install.sh
+        id: install
+        if: always() && steps.provision.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh install
+          exit $LASTEXITCODE
+
+      - name: Platform smoke on WSL2
+        id: smoke
+        if: always() && steps.provision.outcome == 'success'
+        timeout-minutes: 5
+        run: |
+          wsl.exe -d $env:DISTRO -u tester --cd $env:IN_WSL --exec bash experiments/wsl2/run.sh smoke wsl2 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke2.log"
+          exit $LASTEXITCODE
+
+      # On purpose, and only here: goalcup must refuse WSL1. Nothing else in this job runs on WSL1.
+      - name: WSL1 is refused
+        id: wsl1
+        if: always() && steps.provision.outcome == 'success'
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory C:\wsl1-in | Out-Null
+          wsl.exe -d $env:DISTRO -u root --exec cp "$env:IN_WSL/target/debug/goalcup" "$env:IN_WSL/target/debug/goalcup-verify" "$env:IN_WSL/experiments/wsl2/smoke.sh" /mnt/c/wsl1-in/
+          if ($LASTEXITCODE) { throw "copy: exit $LASTEXITCODE" }
+          wsl.exe --import refuse-wsl1 C:\wsl1 C:\base.tar --version 1
+          if ($LASTEXITCODE) { throw "import: exit $LASTEXITCODE" }
+          wsl.exe -l -v
+          wsl.exe -d refuse-wsl1 -u root --exec useradd --create-home tester
+          wsl.exe -d refuse-wsl1 -u tester --cd / --exec bash /mnt/c/wsl1-in/smoke.sh wsl1 /mnt/c/wsl1-in 2>&1 | Tee-Object "$env:RUNNER_TEMP\smoke1.log"
+          exit $LASTEXITCODE
+
+      - name: Summary
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+        run: |
+          $md = @("## Goal Cup Proxy offline on WSL2 ($env:ImageVersion)", '', '| Step | Outcome |', '|---|---|')
+          $steps = $env:STEPS | ConvertFrom-Json
+          foreach ($id in 'provision', 'gate', 'scripts', 'install', 'smoke', 'wsl1') { $md += "| $id | $($steps.$id.outcome ?? 'not run') |" }
+          $md += @('', '| Check | Result | Evidence |', '|---|---|---|')
+          foreach ($f in 'smoke2.log', 'smoke1.log') {
+            if (Test-Path "$env:RUNNER_TEMP\$f") { $md += Get-Content "$env:RUNNER_TEMP\$f" | Where-Object { $_ -like 'ROW |*' } | ForEach-Object { $_.Substring(4) + ' |' } }
+          }
+          $md | Tee-Object -Append $env:GITHUB_STEP_SUMMARY

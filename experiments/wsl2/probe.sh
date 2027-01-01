@@ -27,9 +27,6 @@ esac
 row "root filesystem" PASS "$root_fs"
 row "Windows drive mount" PASS "/mnt/c is $(findmnt -n -o FSTYPE /mnt/c | tail -1)"
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-
 sleep 300 &
 child=$!
 kill -0 "$child"
@@ -38,10 +35,12 @@ code=0; wait "$child" || code=$?
 [ "$code" = 143 ]
 row "process and signal" PASS "child ended by SIGTERM (exit $code)"
 
-exec 9>"$work/lock"
+lock=$(mktemp)
+exec 9>"$lock"
 flock -n 9
-if (exec 8>"$work/lock"; flock -n 8); then false; fi
+if (exec 8>"$lock"; flock -n 8); then false; fi
 row "flock" PASS "a second holder is refused"
+rm "$lock"
 
 python3 - <<'PY'
 import socket, threading
