@@ -14,6 +14,7 @@ on a tag. "By hand" means nothing runs it for you. The header of each script has
 | `package-release.sh` | Packs one release tarball (`goalcup`, `goalcup-verify`, licences) for one target. | release | release CI |
 | `third-party-licenses.py` | Writes the third-party notices the tarball carries; stops on a licence not allowed. | release | `package-release.sh` |
 | `smoke-release.sh` | Smoke-tests one tarball with an empty environment: versions, the shipped reader on the worked example, no test hook. | release | release CI |
+| `wsl-smoke.sh` | On WSL2, checks that `goalcup` warns about and refuses a folder on a Windows drive, and records a run on the Linux filesystem. Offline, with a stand-in harness. | maintainer | by hand inside WSL2; `.github/workflows/wsl2.yml`, started by hand, after the Rust tests |
 
 ## The test pad (`scripts/pad/`)
 

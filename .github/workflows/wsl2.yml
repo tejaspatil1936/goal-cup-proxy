@@ -1,0 +1,79 @@
+# The Rust tests, the installer tests and scripts/wsl-smoke.sh inside WSL2 Ubuntu, on a standard
+# Windows runner. Start it by hand, on any branch: before a release, or after a change to the WSL
+# checks (crates/goalcup/src/cli/folder.rs, awake.rs), the watchdog or packaging/install.sh.
+#
+# Never make it a required check: GitHub does not officially support the nested virtualization WSL2
+# needs, so a red first step says nothing about goalcup. It is offline: no secret, no real harness,
+# no model host, no Goal Cup server. The steps use no action; Ubuntu clones the commit itself, so
+# the checkout is on the Linux filesystem, as a participant's is.
+
+name: wsl2
+
+on:
+  workflow_dispatch:
+  push: # validation branch only; not in ci/wsl2-validation
+    branches: [claude/laughing-galileo-dszeht]
+
+permissions:
+  contents: read
+
+jobs:
+  wsl2:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      WSL_UTF8: "1" # wsl.exe prints UTF-16 without it
+      DISTRO: Ubuntu-24.04
+      CHECKOUT: /home/participant/goal-cup-proxy
+      NEXTEST: 0.9.148 # ci.yml's version
+      NEXTEST_SHA256: 223ba936714cc861a9cdedad5a8eb664dfdd69d6fbdf6cea6aa8184f523290dc
+    steps:
+      - name: WSL2 boots (a failure here is the runner's, not goalcup's)
+        timeout-minutes: 10
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true # stop at the first command that fails
+          wsl.exe --version
+          wsl.exe --set-default-version 2
+          wsl.exe --install --distribution $env:DISTRO --no-launch
+          wsl.exe -d $env:DISTRO -u root --exec uname -r
+          $list = wsl.exe -l -v
+          $list
+          if (-not ($list -match "$env:DISTRO\s+\S+\s+2\s*$")) { throw "$env:DISTRO is not on WSL version 2" }
+
+      - name: Tools, an unprivileged user and the checkout
+        id: ready
+        timeout-minutes: 10
+        env:
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          function root { wsl.exe -d $env:DISTRO -u root --cd /root --exec @args }
+          function user { wsl.exe -d $env:DISTRO -u participant --cd /home/participant --exec @args }
+          root apt-get update -q
+          root apt-get install -y -q --no-install-recommends build-essential curl git python3 rustup zstd
+          root curl -fsSL --proto '=https' --retry 3 -o nextest.tgz "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$env:NEXTEST/cargo-nextest-$env:NEXTEST-x86_64-unknown-linux-gnu.tar.gz"
+          if ((root sha256sum nextest.tgz).Split(' ')[0] -ne $env:NEXTEST_SHA256) { throw 'nextest.tgz: wrong SHA-256' }
+          root tar -xzf nextest.tgz -C /usr/local/bin cargo-nextest
+          root useradd --create-home --shell /bin/bash participant
+          user git init -q $env:CHECKOUT
+          user git -C $env:CHECKOUT fetch -q --depth 1 $env:REPOSITORY $env:GITHUB_SHA
+          user git -C $env:CHECKOUT checkout -q --detach FETCH_HEAD
+          user git -C $env:CHECKOUT log -1 --oneline
+
+      - name: Rust tests
+        timeout-minutes: 30
+        run: wsl.exe -d $env:DISTRO -u participant --cd $env:CHECKOUT --exec sh scripts/gate.sh fast --part rust
+
+      # Both run after a failed Rust test too: that test may have nothing to do with them.
+      - name: Installer tests
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 5
+        run: wsl.exe -d $env:DISTRO -u participant --cd $env:CHECKOUT --exec python3 -m unittest scripts/test_install.py
+
+      - name: WSL smoke
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 5
+        run: wsl.exe -d $env:DISTRO -u participant --cd $env:CHECKOUT --exec sh scripts/wsl-smoke.sh
