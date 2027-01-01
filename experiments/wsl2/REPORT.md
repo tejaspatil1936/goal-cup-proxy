@@ -24,7 +24,7 @@ no upload to a Goal Cup server was tested.
 | [53128669797](https://github.com/tejaspatil1936/goal-cup-proxy/actions/runs/53128669797) | probe, second machine | PASS |
 | [53128789020](https://github.com/tejaspatil1936/goal-cup-proxy/actions/runs/53128789020) | offline suite, Linux and WSL2 | every Linux and WSL2 step PASS; the job is red for its WSL1 step (below) |
 | [53131091390](https://github.com/tejaspatil1936/goal-cup-proxy/actions/runs/53131091390) | WSL1 refusal | PASS |
-| [53131091407](https://github.com/tejaspatil1936/goal-cup-proxy/actions/runs/53131091407) | offline suite again, final scripts | still running when this line was written |
+| [53131091407](https://github.com/tejaspatil1936/goal-cup-proxy/actions/runs/53131091407) | offline suite again, final scripts | every step PASS: 1001 of 1001 on both, 11 of 11 smoke rows on WSL2 |
 
 Four other attempts or steps failed or were cancelled, all from faults in these scripts and none from goalcup:
 the runner image's `XDG_CONFIG_HOME` reached the Linux test user (53128669820); `useradd` did not start
