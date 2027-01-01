@@ -1,0 +1,98 @@
+# EXPERIMENT, not production CI: can a standard GitHub-hosted Windows runner boot WSL2 Ubuntu?
+# GitHub's docs call nested virtualization on runners possible but not officially supported, so only
+# a booted WSL2 kernel counts as a PASS here; the presence of wsl.exe does not, and nor does WSL1.
+# Runs on one branch of one fork. No secret, no schedule, read-only token, 25 minutes at most.
+name: experiment-wsl2-probe
+
+on:
+  push:
+    branches: [experiment/wsl2-hosted-runner]
+    paths: [.github/workflows/experiment-wsl2-probe.yml, experiments/wsl2/probe.sh]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experiment-wsl2-probe
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    if: github.repository == 'tejaspatil1936/goal-cup-proxy'
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DISTRO: Ubuntu-24.04
+      WSL_UTF8: "1" # wsl.exe prints UTF-16 otherwise
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Windows, image and virtualization facts
+        timeout-minutes: 3
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          $cs = Get-CimInstance Win32_ComputerSystem
+          $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+          "Windows:            $($os.Caption) $($os.Version) build $($os.BuildNumber)"
+          "Architecture:       $($os.OSArchitecture) / $env:PROCESSOR_ARCHITECTURE"
+          "Runner image:       $env:ImageOS $env:ImageVersion"
+          "Machine:            $($cs.Manufacturer) $($cs.Model)"
+          "CPU:                $($cpu.Name), $($cs.NumberOfLogicalProcessors) logical"
+          "Memory GB:          $([math]::Round($cs.TotalPhysicalMemory / 1GB, 1))"
+          "HypervisorPresent:  $($cs.HypervisorPresent)"
+          Get-WindowsOptionalFeature -Online |
+            Where-Object FeatureName -in 'Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform', 'HypervisorPlatform', 'Microsoft-Hyper-V' |
+            Format-Table FeatureName, State -AutoSize
+          Get-Service vmcompute, WslService -ErrorAction SilentlyContinue | Format-Table Name, Status -AutoSize
+          bcdedit /enum '{current}' | Select-String hypervisorlaunchtype
+          exit 0
+
+      - name: WSL as shipped
+        timeout-minutes: 3
+        run: |
+          foreach ($a in @('--version'), @('--status'), @('-l', '-v')) {
+            "> wsl $a"; wsl.exe @a; "exit $LASTEXITCODE"
+          }
+          exit 0
+
+      - name: Install Ubuntu as WSL2
+        id: install
+        timeout-minutes: 8
+        run: |
+          wsl.exe --set-default-version 2
+          if ($LASTEXITCODE) { throw "set-default-version: exit $LASTEXITCODE" }
+          wsl.exe --install --distribution $env:DISTRO --no-launch
+          if ($LASTEXITCODE) { throw "install: exit $LASTEXITCODE" }
+
+      - name: Boot it and run the Linux probe
+        id: boot
+        if: steps.install.outcome == 'success'
+        timeout-minutes: 6
+        run: |
+          $log = "$env:RUNNER_TEMP\probe.log"
+          wsl.exe -d $env:DISTRO -u root -- bash experiments/wsl2/probe.sh 2>&1 | Tee-Object $log
+          $code = $LASTEXITCODE
+          "> wsl -l -v"; $list = wsl.exe -l -v; $list
+          if ($code) { throw "probe.sh: exit $code" }
+          if (-not ($list -match "$([regex]::Escape($env:DISTRO))\s+\S+\s+2\s*$")) { throw 'the distribution is not WSL version 2' }
+          if (-not (Select-String -Quiet -SimpleMatch LINUX-PROBE-COMPLETE $log)) { throw 'the probe did not finish' }
+
+      # FAIL: Ubuntu was installed, and WSL2 did not boot, ran out of time or failed a Linux check.
+      # INCONCLUSIVE: the question was never reached, because no distribution was installed.
+      - name: Verdict
+        if: always()
+        env:
+          INSTALL: ${{ steps.install.outcome }}
+          BOOT: ${{ steps.boot.outcome }}
+        run: |
+          $verdict = if ($env:BOOT -eq 'success') { 'PASS' } elseif ($env:BOOT -eq 'failure') { 'FAIL' } else { 'INCONCLUSIVE' }
+          $md = @("## WSL2 on windows-2025: $verdict", '', "install: $env:INSTALL, boot and probe: $env:BOOT, image: $env:ImageVersion", '', '| Check | Result | Evidence |', '|---|---|---|')
+          $log = "$env:RUNNER_TEMP\probe.log"
+          if (Test-Path $log) { $md += Get-Content $log | Where-Object { $_ -like 'ROW |*' } | ForEach-Object { $_.Substring(4) + ' |' } }
+          $md | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          if ($verdict -ne 'PASS') { exit 1 }
